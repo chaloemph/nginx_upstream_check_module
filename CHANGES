@@ -1,0 +1,14 @@
+Changes with nginx_upstream_check_module
+
+    *) Add check_1.28.0+.patch for the nginx 1.28.x stable branch.
+
+    *) Add check_1.29.8+.patch for the nginx 1.29.x mainline branch.
+       Note: nginx changed the ngx_http_upstream_get_peer() signature
+       during the 1.29.x series, so this patch targets 1.29.8 and later.
+
+    *) Both new patches apply with no fuzz against the pristine nginx
+       source and have been verified to build and run (health checks,
+       /status html and json output, and live failover were tested).
+
+    *) README: refreshed the install example to nginx 1.28.0 and added a
+       complete table mapping nginx versions to the patch to use.
