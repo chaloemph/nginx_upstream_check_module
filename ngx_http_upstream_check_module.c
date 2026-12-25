@@ -653,7 +653,11 @@ static ngx_check_conf_t  ngx_check_types[] = {
       NULL,
       NULL,
       0,
-      1 },
+      /*
+       * No keepalive: a TCP check only tests the connect, and an idle
+       * connection does not show that a peer has silently disappeared.
+       */
+      0 },
 
     { NGX_HTTP_CHECK_HTTP,
       ngx_string("http"),
@@ -1198,11 +1202,7 @@ ngx_http_upstream_check_peek_handler(ngx_event_t *event)
 
     if (ngx_http_upstream_check_peek_one_byte(c) == NGX_OK) {
         ngx_http_upstream_check_status_update(peer, 1);
-        /*
-         * A TCP check sends nothing, so count the successful connect as the
-         * request; otherwise the connection is kept open and no new check runs.
-         */
-        c->requests++;
+
     } else {
         c->error = 1;
         ngx_http_upstream_check_status_update(peer, 0);
