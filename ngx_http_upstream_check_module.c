@@ -653,7 +653,11 @@ static ngx_check_conf_t  ngx_check_types[] = {
       NULL,
       NULL,
       0,
-      1 },
+      /*
+       * No keepalive: a TCP check only tests the connect, and an idle
+       * connection does not show that a peer has silently disappeared.
+       */
+      0 },
 
     { NGX_HTTP_CHECK_HTTP,
       ngx_string("http"),

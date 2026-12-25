@@ -12,3 +12,10 @@ Changes with nginx_upstream_check_module
 
     *) README: refreshed the install example to nginx 1.28.0 and added a
        complete table mapping nginx versions to the patch to use.
+
+    *) Bugfix: a "tcp" check kept its connection open and stopped checking,
+       so a server that disappeared silently stayed "up", and a server could
+       stay "down" when "rise" was greater than the number of workers.
+
+    *) Change: a "tcp" check now opens a new connection for every check;
+       "check_keepalive_requests" has no effect on it.
