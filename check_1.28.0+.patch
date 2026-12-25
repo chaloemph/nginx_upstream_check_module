@@ -1,5 +1,5 @@
 diff --git a/src/http/modules/ngx_http_upstream_hash_module.c b/src/http/modules/ngx_http_upstream_hash_module.c
-index 2ecc8d3..fae9a2a 100644
+index 2ecc8d3..724c769 100644
 --- a/src/http/modules/ngx_http_upstream_hash_module.c
 +++ b/src/http/modules/ngx_http_upstream_hash_module.c
 @@ -9,6 +9,9 @@
@@ -12,7 +12,7 @@ index 2ecc8d3..fae9a2a 100644
  
  typedef struct {
      uint32_t                            hash;
-@@ -250,6 +253,14 @@ ngx_http_upstream_get_hash_peer(ngx_peer_connection_t *pc, void *data)
+@@ -250,6 +253,15 @@ ngx_http_upstream_get_hash_peer(ngx_peer_connection_t *pc, void *data)
              goto next;
          }
  
@@ -20,6 +20,7 @@ index 2ecc8d3..fae9a2a 100644
 +        ngx_log_debug1(NGX_LOG_DEBUG_HTTP, pc->log, 0,
 +                       "get hash peer, check_index: %ui", peer->check_index);
 +        if (ngx_http_upstream_check_peer_down(peer->check_index)) {
++            ngx_http_upstream_rr_peer_unlock(hp->rrp.peers, peer);
 +            goto next;
 +        }
 +#endif
@@ -27,7 +28,7 @@ index 2ecc8d3..fae9a2a 100644
          if (peer->max_fails
              && peer->fails >= peer->max_fails
              && now - peer->checked <= peer->fail_timeout)
-@@ -628,6 +639,15 @@ ngx_http_upstream_get_chash_peer(ngx_peer_connection_t *pc, void *data)
+@@ -628,6 +640,15 @@ ngx_http_upstream_get_chash_peer(ngx_peer_connection_t *pc, void *data)
                  continue;
              }
  
@@ -44,7 +45,7 @@ index 2ecc8d3..fae9a2a 100644
                  || ngx_strncmp(peer->server.data, server->data, server->len)
                     != 0)
 diff --git a/src/http/modules/ngx_http_upstream_ip_hash_module.c b/src/http/modules/ngx_http_upstream_ip_hash_module.c
-index 1c1b41d..f6463b1 100644
+index 1c1b41d..1e22678 100644
 --- a/src/http/modules/ngx_http_upstream_ip_hash_module.c
 +++ b/src/http/modules/ngx_http_upstream_ip_hash_module.c
 @@ -9,6 +9,9 @@
@@ -57,7 +58,7 @@ index 1c1b41d..f6463b1 100644
  
  typedef struct {
      /* the round robin data must be first */
-@@ -216,6 +219,15 @@ ngx_http_upstream_get_ip_hash_peer(ngx_peer_connection_t *pc, void *data)
+@@ -216,6 +219,16 @@ ngx_http_upstream_get_ip_hash_peer(ngx_peer_connection_t *pc, void *data)
              goto next;
          }
  
@@ -66,6 +67,7 @@ index 1c1b41d..f6463b1 100644
 +            "get ip_hash peer, check_index: %ui",
 +             peer->check_index);
 +        if (ngx_http_upstream_check_peer_down(peer->check_index)) {
++            ngx_http_upstream_rr_peer_unlock(iphp->rrp.peers, peer);
 +            goto next;
 +        }
 +#endif
@@ -121,8 +123,26 @@ index 4df9777..63984ff 100644
              if (peer->conns * best->weight != best->conns * peer->weight) {
                  continue;
              }
+diff --git a/src/http/modules/ngx_http_upstream_zone_module.c b/src/http/modules/ngx_http_upstream_zone_module.c
+index 2ce8a7b..54f8680 100644
+--- a/src/http/modules/ngx_http_upstream_zone_module.c
++++ b/src/http/modules/ngx_http_upstream_zone_module.c
+@@ -389,6 +389,13 @@ ngx_http_upstream_zone_copy_peer(ngx_http_upstream_rr_peers_t *peers,
+         dst->host = NULL;
+     }
+ 
++#if (NGX_HTTP_UPSTREAM_CHECK)
++    if (src == NULL) {
++        /* a peer added by the resolver, it is not health checked */
++        dst->check_index = (ngx_uint_t) NGX_ERROR;
++    }
++#endif
++
+     dst->sockaddr = ngx_slab_calloc_locked(pool, sizeof(ngx_sockaddr_t));
+     if (dst->sockaddr == NULL) {
+         goto failed;
 diff --git a/src/http/ngx_http_upstream_round_robin.c b/src/http/ngx_http_upstream_round_robin.c
-index 4637318..7cab3fc 100644
+index 4637318..e696b24 100644
 --- a/src/http/ngx_http_upstream_round_robin.c
 +++ b/src/http/ngx_http_upstream_round_robin.c
 @@ -9,6 +9,9 @@
@@ -135,7 +155,18 @@ index 4637318..7cab3fc 100644
  
  #define ngx_http_upstream_tries(p) ((p)->tries                                \
                                      + ((p)->next ? (p)->next->tries : 0))
-@@ -211,6 +214,15 @@ ngx_http_upstream_init_round_robin(ngx_conf_t *cf,
+@@ -190,6 +193,10 @@ ngx_http_upstream_init_round_robin(ngx_conf_t *cf,
+                 peer[n].down = server[i].down;
+                 peer[n].server = server[i].name;
+ 
++#if (NGX_HTTP_UPSTREAM_CHECK)
++                peer[n].check_index = (ngx_uint_t) NGX_ERROR;
++#endif
++
+                 *rpeerp = &peer[n];
+                 rpeerp = &peer[n].next;
+                 n++;
+@@ -211,6 +218,15 @@ ngx_http_upstream_init_round_robin(ngx_conf_t *cf,
                  peer[n].down = server[i].down;
                  peer[n].server = server[i].name;
  
@@ -151,7 +182,18 @@ index 4637318..7cab3fc 100644
                  *peerp = &peer[n];
                  peerp = &peer[n].next;
                  n++;
-@@ -337,6 +349,16 @@ ngx_http_upstream_init_round_robin(ngx_conf_t *cf,
+@@ -316,6 +332,10 @@ ngx_http_upstream_init_round_robin(ngx_conf_t *cf,
+                 peer[n].down = server[i].down;
+                 peer[n].server = server[i].name;
+ 
++#if (NGX_HTTP_UPSTREAM_CHECK)
++                peer[n].check_index = (ngx_uint_t) NGX_ERROR;
++#endif
++
+                 *rpeerp = &peer[n];
+                 rpeerp = &peer[n].next;
+                 n++;
+@@ -337,6 +357,16 @@ ngx_http_upstream_init_round_robin(ngx_conf_t *cf,
                  peer[n].down = server[i].down;
                  peer[n].server = server[i].name;
  
@@ -168,7 +210,7 @@ index 4637318..7cab3fc 100644
                  *peerp = &peer[n];
                  peerp = &peer[n].next;
                  n++;
-@@ -404,6 +426,9 @@ ngx_http_upstream_init_round_robin(ngx_conf_t *cf,
+@@ -404,6 +434,9 @@ ngx_http_upstream_init_round_robin(ngx_conf_t *cf,
          peer[i].max_conns = 0;
          peer[i].max_fails = 1;
          peer[i].fail_timeout = 10;
@@ -178,7 +220,7 @@ index 4637318..7cab3fc 100644
          *peerp = &peer[i];
          peerp = &peer[i].next;
      }
-@@ -529,6 +554,9 @@ ngx_http_upstream_create_round_robin_peer(ngx_http_request_t *r,
+@@ -529,6 +562,9 @@ ngx_http_upstream_create_round_robin_peer(ngx_http_request_t *r,
          peer[0].max_conns = 0;
          peer[0].max_fails = 1;
          peer[0].fail_timeout = 10;
@@ -188,7 +230,7 @@ index 4637318..7cab3fc 100644
          peers->peer = peer;
  
      } else {
-@@ -563,6 +591,9 @@ ngx_http_upstream_create_round_robin_peer(ngx_http_request_t *r,
+@@ -563,6 +599,9 @@ ngx_http_upstream_create_round_robin_peer(ngx_http_request_t *r,
              peer[i].max_conns = 0;
              peer[i].max_fails = 1;
              peer[i].fail_timeout = 10;
@@ -198,7 +240,7 @@ index 4637318..7cab3fc 100644
              *peerp = &peer[i];
              peerp = &peer[i].next;
          }
-@@ -634,6 +665,12 @@ ngx_http_upstream_get_round_robin_peer(ngx_peer_connection_t *pc, void *data)
+@@ -634,6 +673,12 @@ ngx_http_upstream_get_round_robin_peer(ngx_peer_connection_t *pc, void *data)
              goto failed;
          }
  
@@ -211,7 +253,7 @@ index 4637318..7cab3fc 100644
          rrp->current = peer;
          ngx_http_upstream_rr_peer_ref(peers, peer);
  
-@@ -733,6 +770,12 @@ ngx_http_upstream_get_peer(ngx_http_upstream_rr_peer_data_t *rrp)
+@@ -733,6 +778,12 @@ ngx_http_upstream_get_peer(ngx_http_upstream_rr_peer_data_t *rrp)
              continue;
          }
  

@@ -1,17 +1,28 @@
 Changes with nginx_upstream_check_module
 
-    *) Add check_1.28.0+.patch for the nginx 1.28.x stable branch.
+    *) Add check_1.28.0+.patch for nginx 1.28.0 to 1.29.5.
 
-    *) Add check_1.29.8+.patch for the nginx 1.29.x mainline branch.
-       Note: nginx changed the ngx_http_upstream_get_peer() signature
-       during the 1.29.x series, so this patch targets 1.29.8 and later.
+    *) Add check_1.29.6+.patch for nginx 1.29.6 and later (1.30.x, 1.31.x).
+       nginx 1.29.6 changed the signature of ngx_http_upstream_get_peer().
 
-    *) Both new patches apply with no fuzz against the pristine nginx
-       source and have been verified to build and run (health checks,
-       /status html and json output, and live failover were tested).
+    *) Bugfix: with nginx 1.27.3+, servers added by the "resolve" parameter
+       got check_index 0 and took the health status of the first checked
+       server, which could belong to another upstream block. They are now
+       marked as not checked.
 
-    *) README: refreshed the install example to nginx 1.28.0 and added a
-       complete table mapping nginx versions to the patch to use.
+    *) Bugfix: with check_1.29.6+.patch, a server chosen by the "sticky"
+       directive (nginx 1.29.6+) was used even when its health check
+       reported it down. ngx_http_upstream_get_rr_peer_by_sid() now skips it.
+
+    *) README: install example uses nginx 1.28.0, and a table maps nginx
+       versions to patches.
+
+    *) Bugfix: with "hash" or "ip_hash" and a "zone", skipping a server whose
+       health check reported it down left it locked, and the workers then hung.
+       Rebuild nginx if it was patched with an earlier copy of
+       check_1.28.0+.patch, or with check_1.29.8+.patch.
+
+    *) check_1.29.8+.patch is replaced by check_1.29.6+.patch.
 
     *) Bugfix: a "tcp" check kept its connection open and stopped checking,
        so a server that disappeared silently stayed "up", and a server could

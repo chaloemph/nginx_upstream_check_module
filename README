@@ -269,12 +269,20 @@ Note
         1.14.0+             check_1.14.0+.patch
         1.16.1+             check_1.16.1+.patch
         1.20.1+             check_1.20.1+.patch
-        1.28.0+ (stable)    check_1.28.0+.patch
-        1.29.8+ (mainline)  check_1.29.8+.patch
+        1.28.0+             check_1.28.0+.patch
+        1.29.6+             check_1.29.6+.patch
 
-    For the current nginx stable branch (1.28.x) use 'check_1.28.0+.patch';
-    for the current mainline branch use 'check_1.29.8+.patch'. Both patches
-    apply with no fuzz against the pristine nginx source and build cleanly.
+    nginx 1.29.6 changed the signature of ngx_http_upstream_get_peer(), so
+    use 'check_1.29.6+.patch' for 1.29.6 and later, including 1.30.x and
+    1.31.x.
+
+    Servers added at run time by the "resolve" parameter of the "server"
+    directive (nginx 1.27.3+) are not health checked. They are always
+    treated as up by this module.
+
+    With check_1.29.6+.patch, a server picked by the "sticky" directive
+    (nginx 1.29.6+) is skipped when its health check reports it down. The
+    "random" and "least_time" balancing methods are not covered.
 
     The patch just adds the support for the official Round-Robin, Ip_hash
     and least_conn upstream module. But it's easy to expand my module to
@@ -309,9 +317,9 @@ Compatibility
 
     *   The module version 0.1.8 should be compatibility with Nginx-1.0.14+
 
-    *   With check_1.28.0+.patch the module builds and runs against the
-        nginx 1.28.x stable branch; with check_1.29.8+.patch it builds and
-        runs against the nginx 1.29.x mainline branch.
+    *   check_1.28.0+.patch: nginx 1.28.0 to 1.29.5
+
+    *   check_1.29.6+.patch: nginx 1.29.6 and later (tested up to 1.31.11)
 
 Notes
 TODO
