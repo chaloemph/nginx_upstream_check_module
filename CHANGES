@@ -19,3 +19,8 @@ Changes with nginx_upstream_check_module
 
     *) Change: a "tcp" check now opens a new connection for every check;
        "check_keepalive_requests" has no effect on it.
+
+    *) Bugfix: with "check_keepalive_requests" greater than 1, an "http" check
+       stopped after one request on each worker, so a server that disappeared
+       silently stayed "up". The connection is now reused as documented, if
+       the whole response was received and it has a "Content-Length" header.
