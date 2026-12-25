@@ -1051,9 +1051,7 @@ ngx_http_upstream_check_begin_handler(ngx_event_t *event)
     ngx_add_timer(event, ucscf->check_interval / 2);
 
     /* This process is processing this peer now. */
-    if ((peer->shm->owner == ngx_pid  ||
-        (peer->pc.connection != NULL) ||
-        peer->check_timeout_ev.timer_set)) {
+    if (peer->shm->owner == ngx_pid || peer->check_timeout_ev.timer_set) {
         return;
     }
 
@@ -1101,6 +1099,7 @@ ngx_http_upstream_check_begin_handler(ngx_event_t *event)
 static void
 ngx_http_upstream_check_connect_handler(ngx_event_t *event)
 {
+    char                                 buf[1];
     ngx_int_t                            rc;
     ngx_connection_t                    *c;
     ngx_http_upstream_check_peer_t      *peer;
@@ -1115,7 +1114,15 @@ ngx_http_upstream_check_connect_handler(ngx_event_t *event)
 
     if (peer->pc.connection != NULL) {
         c = peer->pc.connection;
-        if ((rc = ngx_http_upstream_check_peek_one_byte(c)) == NGX_OK) {
+
+        /*
+         * Reuse the connection only if it is open and has no unread data:
+         * the rest of an old response would be parsed as the new one.
+         */
+        if (recv(c->fd, buf, 1, MSG_PEEK) == -1
+            && ngx_socket_errno == NGX_EAGAIN)
+        {
+            rc = NGX_OK;
             goto upstream_check_connect_done;
         } else {
             ngx_close_connection(c);
@@ -1259,8 +1266,9 @@ ngx_http_upstream_check_discard_handler(ngx_event_t *event)
     return;
 
  check_discard_fail:
-    c->error = 1;
-    ngx_http_upstream_check_clean_event(peer);
+    /* No check is running here, and another worker may own the peer now. */
+    ngx_close_connection(c);
+    peer->pc.connection = NULL;
 }
 
 
@@ -1519,6 +1527,43 @@ ngx_http_upstream_check_http_init(ngx_http_upstream_check_peer_t *peer)
 }
 
 
+/*
+ * Tell whether the whole response is in the buffer.  Only responses with a
+ * Content-Length header are recognized; anything else is seen as incomplete.
+ */
+static ngx_uint_t
+ngx_http_upstream_check_http_complete(ngx_buf_t *b)
+{
+    off_t    len;
+    u_char  *p, *q, *body;
+
+    body = ngx_strnstr(b->start, CRLF CRLF, b->last - b->start);
+    if (body == NULL) {
+        return 0;
+    }
+
+    body += sizeof(CRLF CRLF) - 1;
+
+    p = ngx_strlcasestrn(b->start, body, (u_char *) CRLF "Content-Length:",
+                         sizeof(CRLF "Content-Length:") - 2);
+    if (p == NULL) {
+        return 0;
+    }
+
+    p += sizeof(CRLF "Content-Length:") - 1;
+
+    while (*p == ' ' || *p == '\t') {
+        p++;
+    }
+
+    for (q = p; *q >= '0' && *q <= '9'; q++) { /* void */ }
+
+    len = ngx_atoof(p, q - p);
+
+    return len != NGX_ERROR && len == b->last - body;
+}
+
+
 static ngx_int_t
 ngx_http_upstream_check_http_parse(ngx_http_upstream_check_peer_t *peer)
 {
@@ -1543,7 +1588,16 @@ ngx_http_upstream_check_http_parse(ngx_http_upstream_check_peer_t *peer)
             ngx_log_error(NGX_LOG_ERR, ngx_cycle->log, 0,
                           "http parse status line error with peer: %V ",
                           &peer->check_peer_addr->name);
+            peer->pc.connection->error = 1;
             return rc;
+        }
+
+        /*
+         * The status line is enough for the check, but the connection cannot
+         * be reused while a part of the response is still on its way.
+         */
+        if (!ngx_http_upstream_check_http_complete(&ctx->recv)) {
+            peer->pc.connection->error = 1;
         }
 
         code = ctx->status.code;
